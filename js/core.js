@@ -266,7 +266,7 @@ async function loadBuoyForecast(buoys) {
 async function loadStationForecast(stations) {
   const st = stations.filter(s => s.series?.length);
   if (!st.length) return [];
-  const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${qs({ latitude: st.map(s => s.lat).join(","), longitude: st.map(s => s.lon).join(","), hourly: "wind_speed_10m,wind_direction_10m,wind_gusts_10m", models: "meteofrance_arome_france_hd", wind_speed_unit: "kmh", timezone: "GMT", past_days: 1, forecast_days: 1 })}`);
+  const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${qs({ latitude: st.map(s => s.lat).join(","), longitude: st.map(s => s.lon).join(","), hourly: "wind_speed_10m,wind_direction_10m,wind_gusts_10m", models: "meteofrance_arome_france_hd", wind_speed_unit: "kmh", timezone: "GMT", past_days: 1, forecast_days: 2 })}`);
   const res = arr(j); const out = {};
   st.forEach((s, i) => { out[s.id] = res[i].hourly; });
   return out;
@@ -280,7 +280,7 @@ async function loadBeacons() {
   }));
   if (live.length) {
     try {
-      const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${qs({ latitude: live.map(s => s.location.latitude).join(","), longitude: live.map(s => s.location.longitude).join(","), hourly: "wind_speed_10m,wind_direction_10m,wind_gusts_10m", models: "meteofrance_arome_france_hd", wind_speed_unit: "kmh", timezone: "GMT", past_days: 1, forecast_days: 1 })}`);
+      const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${qs({ latitude: live.map(s => s.location.latitude).join(","), longitude: live.map(s => s.location.longitude).join(","), hourly: "wind_speed_10m,wind_direction_10m,wind_gusts_10m", models: "meteofrance_arome_france_hd", wind_speed_unit: "kmh", timezone: "GMT", past_days: 1, forecast_days: 2 })}`);
       arr(j).forEach((x, i) => { live[i].fc = x.hourly; });
     } catch (e) {}
   }

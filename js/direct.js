@@ -12,7 +12,7 @@ function windStations() {
     if (!st.series?.length) return;
     const fc = S.stationFc?.[st.id];
     out.push({ key: "mf" + st.id, group: "Anémomètres Météo-France", src: `Météo-France ${st.id} · mesure toutes les 6 min`, name: st.name, lat: st.lat, lon: st.lon,
-      series: st.series.map(r => ({ t: +new Date(r.t), v: r.v, g: r.g, d: r.d })), fc: fcSeries(fc, "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m") });
+      series: st.series.map(r => ({ t: +new Date(r.t), v: r.v, g: r.g, d: r.d, temp: r.temp })), fc: fcSeries(fc, "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m") });
   });
   S.beacons.forEach(s => {
     const m = s.measurements || {};
@@ -72,6 +72,7 @@ function rowValue(s) {
 function renderDetail(s) {
   const el = $("#ddetail"); if (!s) { el.innerHTML = ""; return; }
   if (s.kind === "buoy") { renderBuoy(s); return; }
+  if (D.cat === "vent") { renderWind(s); return; }
   const ranges = D.cat === "vent" ? [3, 6, 12, 24] : s.kind === "tide" ? [6, 12, 24] : [6, 12, 24, 48];
   let r = D.range[D.cat]; if (!ranges.includes(r)) r = ranges[ranges.length - 1];
   const from = Date.now() - r * H, l = s.last;

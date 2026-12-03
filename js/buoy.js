@@ -1,7 +1,8 @@
 "use strict";
 /* Fiche d'une bouée houlographe dans l'onglet Direct (Candhis ou Météo-France Gascogne) :
    carte « derniers relevés », bascule Graphique / Tableau, onglets Vagues, Période, Énergie, Vent,
-   lecture bouée / prévision sous le curseur et durées 6 h à 7 jours. */
+   lecture bouée / prévision sous le curseur et durées 6 h à 7 jours.
+   Le graphe et la lecture sous le curseur (liveChart, readout) servent aussi aux stations de vent (wind.js). */
 
 const B = { view: "chart", v: "hs", cur: null, chart: null };
 const B_RANGES = [[6, "6 h"], [12, "12 h"], [24, "24 h"], [48, "48 h"], [168, "7 j"]];
@@ -34,11 +35,12 @@ function fcAgreement(s) {
 }
 
 /* valeur affichée par onglet */
+const B_LAB = ["Bouée", "Prévision"];
 const B_VARS = {
-  hs: { label: "Vagues", unit: "m", obs: p => p.hs, fc: p => p.hs, n: 1 },
-  per: { label: "Période", unit: "s", obs: p => p.per, fc: p => p.per, n: 1 },
-  en: { label: "Énergie", unit: "kJ", obs: p => waveEnergy(p.hs, p.per), fc: p => waveEnergy(p.hs, p.per), n: 0 },
-  wind: { label: "Vent", unit: "nds", obs: p => kt(p.ws), fc: () => null, n: 0 }
+  hs: { label: "Vagues", unit: "m", obs: p => p.hs, fc: p => p.hs, n: 1, labels: B_LAB, dirObs: (p, t) => p.dir ?? near(B.chart?.s.fc, t)?.dir, dirFc: p => p.dir },
+  per: { label: "Période", unit: "s", obs: p => p.per, fc: p => p.per, n: 1, labels: B_LAB },
+  en: { label: "Énergie", unit: "kJ", obs: p => waveEnergy(p.hs, p.per), fc: p => waveEnergy(p.hs, p.per), n: 0, labels: B_LAB },
+  wind: { label: "Vent", unit: "nds", obs: p => kt(p.ws), n: 0, labels: B_LAB, dirObs: p => p.wd }
 };
 
 function renderBuoy(s) {
@@ -67,15 +69,13 @@ function renderBuoy(s) {
       </div>
     </div>` : `<p class="m">${s.key === "b01704" ? "La bouée la plus proche d'Oléron ne transmet plus depuis le 18 avril 2026. Elle reprendra ici automatiquement." : "Pas de mesure récente."}</p>`;
 
-  const toggle = `<div class="seg" role="group" aria-label="Affichage">
-      <button type="button" data-bview="chart" aria-pressed="${B.view === "chart"}">Graphique</button>
-      <button type="button" data-bview="table" aria-pressed="${B.view === "table"}">Tableau</button></div>`;
-  const ranges = `<div class="seg wide" role="group" aria-label="Période affichée">${B_RANGES.map(([x, t]) => `<button type="button" data-drange="${x}" aria-pressed="${x === r}">${t}</button>`).join("")}</div>`;
+  const toggle = segToggle("bview", B.view), ranges = segRanges(B_RANGES, r);
   let body = "";
   if (!s.off) {
     if (B.view === "chart") {
-      const tabs = `<div class="seg wide" role="tablist" aria-label="Mesure">${Object.entries(B_VARS).filter(([k]) => k !== "wind" || hasWind).map(([k, v]) => `<button type="button" role="tab" data-bvar="${k}" aria-pressed="${k === B.v}">${v.label}</button>`).join("")}</div>`;
-      body = tabs + `<div class="bread" id="bread"></div>` + buoyChart(s, r) + ranges
+      const vars = Object.fromEntries(Object.entries(B_VARS).filter(([k]) => k !== "wind" || hasWind));
+      const ahead = B.v === "wind" ? 0 : Math.min(24, r / 2) * H;
+      body = segTabs("bvar", vars, B.v) + `<div class="bread" id="bread"></div>` + liveChart(s, B_VARS[B.v], Date.now() - r * H, Date.now() + ahead) + ranges
         + legend([["var(--obs)", B.v === "wind" ? "vent mesuré à la bouée" : "mesure de la bouée"], ...(B.v === "wind" ? [] : [["var(--fc)", "prévision MFWAM", true]])]);
     } else body = ranges + buoyTable(s, r, dirOf);
   }
@@ -85,46 +85,59 @@ function renderBuoy(s) {
   if (B.view === "chart" && !s.off) readout(B.cur && B.cur >= B.chart?.x0 && B.cur <= B.chart?.x1 ? B.cur : l?.t);
 }
 
-/* ---------- graphe ---------- */
-function buoyChart(s, r) {
-  const V = B_VARS[B.v], w = 760, h = 250, L = 10, Rr = 44, T = 14, Bt = 26;
-  const ahead = B.v === "wind" ? 0 : Math.min(24, r / 2) * H, x0 = Date.now() - r * H, x1 = Date.now() + ahead;
-  const obs = s.series.filter(p => p.t >= x0).map(p => ({ x: p.t, y: V.obs(p), p })).filter(q => q.y != null);
-  const fc = (s.fc || []).filter(p => p.t >= x0 && p.t <= x1).map(p => ({ x: p.t, y: V.fc(p), p })).filter(q => q.y != null);
-  const ys = [...obs, ...fc].map(q => q.y);
+/* ---------- graphe commun (bouées et vent) ----------
+   V : { label, unit, n, obs(p), obs2(p) (trait secondaire, ex. rafales), fc(p), dirObs(p), dirFc(p),
+         dir: true pour un graphe de direction (0-360°), labels: [mesure, prévision] } */
+function liveChart(s, V, x0, x1) {
+  const w = 760, h = 250, L = 10, Rr = 48, T = 14, Bt = 26;
+  const pick = (arr, f) => f ? arr.filter(p => p.t >= x0 && p.t <= x1).map(p => ({ x: p.t, y: f(p), p })).filter(q => q.y != null) : [];
+  const obs = pick(s.series, V.obs), obs2 = pick(s.series, V.obs2), fc = pick(s.fc || [], V.fc);
+  const ys = [...obs, ...obs2, ...fc].map(q => q.y);
   B.chart = null;
   if (ys.length < 2) return `<p class="m">Pas assez de mesures sur cette période.</p>`;
-  const hi = Math.max(...ys), step = niceStep(hi / 4 || 1), y1 = Math.ceil(hi * 1.12 / step) * step || step;
+  const hi = Math.max(...ys), step = V.dir ? 90 : niceStep(hi / 4 || 1), y1 = V.dir ? 360 : Math.ceil(hi * 1.12 / step) * step || step;
   const X = x => L + (x - x0) / (x1 - x0) * (w - L - Rr), Y = y => T + (1 - y / y1) * (h - T - Bt);
-  let svg = `<svg class="bc bchart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${V.label} mesurées et prévues">`;
-  for (let v = 0; v <= y1 + 1e-9; v += step) svg += `<line x1="${L}" x2="${w - Rr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${w - Rr + 6}" y="${Y(v) + 4}" class="ax">${fmt(v, step < 1 ? 1 : 0)}${v === 0 ? "" : " " + V.unit}</text>`;
-  const span = x1 - x0, tick = span <= 8 * H ? H : span <= 14 * H ? 2 * H : span <= 40 * H ? 4 * H : span <= 80 * H ? 12 * H : 24 * H;
+  let svg = `<svg class="bc bchart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(V.label)} : mesure et prévision">`;
+  for (let v = 0; v <= y1 + 1e-9; v += step) svg += `<line x1="${L}" x2="${w - Rr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${w - Rr + 6}" y="${Y(v) + 4}" class="ax">${V.dir ? card(v % 360) : fmt(v, step < 1 ? 1 : 0) + (v === 0 ? "" : " " + V.unit)}</text>`;
+  const span = x1 - x0, tick = span <= 4 * H ? H / 2 : span <= 8 * H ? H : span <= 14 * H ? 2 * H : span <= 40 * H ? 4 * H : span <= 80 * H ? 12 * H : 24 * H;
   for (let t = Math.ceil(x0 / tick) * tick; t <= x1; t += tick) svg += `<text x="${X(t)}" y="${h - 8}" text-anchor="middle" class="ax">${tick >= 24 * H ? new Date(t).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", timeZone: "Europe/Paris" }) : hhmm(t)}</text>`;
-  if (obs.length > 1) {
-    const d = obs.map((q, i) => `${i ? "L" : "M"}${X(q.x).toFixed(1)},${Y(q.y).toFixed(1)}`).join("");
-    svg += `<path d="${d}L${X(obs[obs.length - 1].x).toFixed(1)},${Y(0)}L${X(obs[0].x).toFixed(1)},${Y(0)}Z" fill="var(--obs)" opacity=".08"/>`;
-    svg += `<path d="${d}" fill="none" stroke="var(--obs)" stroke-width="2.6" stroke-linejoin="round"/>`;
+  const line = (pts, brk) => pts.map((q, i) => `${i && !(brk && Math.abs(q.y - pts[i - 1].y) > 180) ? "L" : "M"}${X(q.x).toFixed(1)},${Y(q.y).toFixed(1)}`).join("");
+  if (V.dir) {
+    if (fc.length > 1) svg += `<path d="${line(fc, true)}" fill="none" stroke="var(--fc)" stroke-width="2" stroke-dasharray="7 5"/>`;
+    const every = Math.max(1, Math.round(obs.length / 120));
+    obs.filter((_, i) => i % every === 0).forEach(q => { svg += `<circle cx="${X(q.x).toFixed(1)}" cy="${Y(q.y).toFixed(1)}" r="2.6" fill="var(--obs)"/>`; });
+  } else {
+    if (obs2.length > 1) svg += `<path d="${line(obs2)}" fill="none" stroke="var(--obs2)" stroke-width="1.6" stroke-linejoin="round"/>`;
+    if (obs.length > 1) {
+      const d = line(obs);
+      svg += `<path d="${d}L${X(obs[obs.length - 1].x).toFixed(1)},${Y(0)}L${X(obs[0].x).toFixed(1)},${Y(0)}Z" fill="var(--obs)" opacity=".08"/>`;
+      svg += `<path d="${d}" fill="none" stroke="var(--obs)" stroke-width="2.6" stroke-linejoin="round"/>`;
+    }
+    if (fc.length > 1) svg += `<path d="${line(fc)}" fill="none" stroke="var(--fc)" stroke-width="2" stroke-dasharray="7 5"/>`;
   }
-  if (fc.length > 1) svg += `<path d="${fc.map((q, i) => `${i ? "L" : "M"}${X(q.x).toFixed(1)},${Y(q.y).toFixed(1)}`).join("")}" fill="none" stroke="var(--fc)" stroke-width="2" stroke-dasharray="7 5"/>`;
-  const nx = X(Date.now()); if (ahead) svg += `<line x1="${nx}" x2="${nx}" y1="${T}" y2="${h - Bt}" stroke="var(--muted)" stroke-dasharray="2 3"/>`;
+  const nx = X(Date.now()); if (x1 > Date.now() + 0.2 * H) svg += `<line x1="${nx}" x2="${nx}" y1="${T}" y2="${h - Bt}" stroke="var(--muted)" stroke-dasharray="2 3"/>`;
   svg += `<g class="bcur" visibility="hidden"><line y1="${T}" y2="${h - Bt}" stroke="var(--accent)" stroke-width="2"/><circle r="5" fill="var(--accent)" stroke="var(--panel)" stroke-width="2"/></g>`;
   svg += `<rect class="hit" x="${L}" y="0" width="${w - L - Rr}" height="${h}" fill="transparent"/></svg>`;
-  B.chart = { obs, fc, X, Y, x0, x1, L, Rr, w, s };
+  const tol = Math.max(0.2 * H, Math.min(0.75 * H, (x1 - x0) / 120));
+  B.chart = { obs, obs2, fc, X, Y, x0, x1, L, Rr, w, s, V, tol };
   return svg;
 }
 function readout(t) {
   const c = B.chart, el = $("#bread"); if (!c || !el || t == null) return;
   t = clamp(t, c.x0, c.x1); B.cur = t;
-  const V = B_VARS[B.v], o = near(c.obs.map(q => ({ ...q, t: q.x })), t, 0.75 * H), f = near(c.fc.map(q => ({ ...q, t: q.x })), t, 0.75 * H);
-  const val = (q, isObs) => {
+  const V = c.V, at = (arr, tol) => near(arr.map(q => ({ ...q, t: q.x })), t, tol);
+  const o = at(c.obs, c.tol), o2 = at(c.obs2, c.tol), f = at(c.fc, 0.75 * H);
+  const val = (q, q2, dir) => {
     if (!q) return `<b class="none">—</b>`;
-    const d = B.v === "hs" ? (isObs ? q.p.dir ?? near(c.s.fc, q.x)?.dir : q.p.dir) : B.v === "wind" ? q.p.wd : null;
-    return `<b>${fmt(q.y, V.n)} ${V.unit}${d != null ? ` · ${Math.round(d)}° ${arrow(d)}` : ""}</b>`;
+    const d = dir?.(q.p, q.x);
+    const main = V.dir ? `${card(q.y)} ${Math.round(q.y)}°` : `${fmt(q.y, V.n)}${q2 ? " / " + fmt(q2.y, V.n) : ""} ${V.unit}`;
+    return `<b>${main}${d != null && !V.dir ? ` · ${Math.round(d)}° ${arrow(d)}` : ""}</b>`;
   };
+  const [lo, lf] = V.labels || ["Mesure", "Prévision"];
   el.innerHTML = `<div class="m">${dayTime(o?.x ?? f?.x ?? t)}</div>
-    <div class="bcols"><div><span class="blab"><i class="dot"></i>Bouée</span>${val(o, true)}</div>
-    ${B.v === "wind" ? "" : `<div><span class="blab"><i class="dot fc"></i>Prévision</span>${val(f, false)}</div>`}</div>`;
-  const svg = $(".bchart"), g = svg?.querySelector(".bcur"); if (!g) return;
+    <div class="bcols"><div><span class="blab"><i class="dot"></i>${lo}</span>${val(o, o2, V.dirObs)}</div>
+    ${V.fc ? `<div><span class="blab"><i class="dot fc"></i>${lf}</span>${val(f, null, V.dirFc)}</div>` : ""}</div>`;
+  const g = $(".bchart")?.querySelector(".bcur"); if (!g) return;
   const q = o || f, x = c.X(q ? q.x : t);
   g.setAttribute("visibility", "visible");
   g.querySelector("line").setAttribute("x1", x); g.querySelector("line").setAttribute("x2", x);
@@ -137,6 +150,12 @@ function chartPointer(e) {
 }
 document.addEventListener("pointermove", chartPointer);
 document.addEventListener("pointerdown", chartPointer);
+/* éléments communs de la fiche */
+const segToggle = (attr, cur) => `<div class="seg" role="group" aria-label="Affichage">
+  <button type="button" data-${attr}="chart" aria-pressed="${cur === "chart"}">Graphique</button>
+  <button type="button" data-${attr}="table" aria-pressed="${cur === "table"}">Tableau</button></div>`;
+const segRanges = (ranges, r) => `<div class="seg wide" role="group" aria-label="Période affichée">${ranges.map(([x, t]) => `<button type="button" data-drange="${x}" aria-pressed="${x === r}">${t}</button>`).join("")}</div>`;
+const segTabs = (attr, vars, cur) => `<div class="seg wide" role="tablist" aria-label="Mesure">${Object.entries(vars).map(([k, v]) => `<button type="button" role="tab" data-${attr}="${k}" aria-pressed="${k === cur}">${v.label}</button>`).join("")}</div>`;
 
 /* ---------- tableau ---------- */
 function buoyTable(s, r, dirOf) {
@@ -162,6 +181,8 @@ function buoyTable(s, r, dirOf) {
 
 document.addEventListener("click", e => {
   const v = e.target.closest("[data-bview]"); if (v) { B.view = v.dataset.bview; renderDirect(); return; }
-  const k = e.target.closest("[data-bvar]"); if (k) { B.v = k.dataset.bvar; renderDirect(); return; }
-  if (e.target.closest("[data-drange],[data-dst],[data-dcat]")) B.cur = null;  // curseur remis sur la dernière mesure
+  const k = e.target.closest("[data-bvar]"); if (k) { B.v = k.dataset.bvar; renderDirect(); }
 });
+// curseur remis sur la dernière mesure quand on change de durée, de station ou de catégorie
+// (phase de capture : avant que direct.js ne redessine la fiche)
+document.addEventListener("click", e => { if (e.target.closest("[data-drange],[data-dst],[data-dcat]")) B.cur = null; }, true);
