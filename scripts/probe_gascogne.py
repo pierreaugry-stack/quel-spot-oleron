@@ -1,40 +1,60 @@
-"""Exploration (7) : contenu du fichier Météo-France des bouées et autres fichiers du dossier."""
-import csv
-import gzip
-import io
+"""Exploration (8) : la bouée Gascogne est-elle dans le Package Observations (temps réel) ?"""
+import json
+import os
 import re
+import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 UA = "Mozilla/5.0 (compatible; quel-spot-oleron/probe)"
-S3 = "https://meteofrance.s3.sbg.io.cloud.ovh.net"
+KEY = os.environ.get("MF_API_KEY", "").strip()
+API = "https://public-api.meteofrance.fr/public/DPPaquetObs/v2"
 
 
-def get(u):
-    with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=180) as r:
-        return r.read()
+def get(u, key=True):
+    print(f"\n===== {u}")
+    h = {"User-Agent": UA, "accept": "*/*"}
+    if key:
+        h["apikey"] = KEY
+    try:
+        with urllib.request.urlopen(urllib.request.Request(u, headers=h), timeout=180) as r:
+            b = r.read().decode("utf-8", "replace")
+        print(f"[{len(b)} car.]")
+        return b
+    except urllib.error.HTTPError as e:
+        print("ERREUR", e.code, e.read()[:400].decode("utf-8", "replace").replace(KEY, "***"))
+    except Exception as e:
+        print("ERREUR", str(e)[:300])
+    return ""
+
+
+def scan(b):
+    try:
+        rows = json.loads(b)
+    except ValueError:
+        print(b[:300]); return
+    rows = rows if isinstance(rows, list) else [rows]
+    print(len(rows), "lignes ; champs :", sorted(rows[0].keys()) if rows else None)
+    g = [r for r in rows if "6200001" in json.dumps(r) or "62001" in str(r.get("geo_id_wmo", "")) or str(r.get("lat", "")).startswith("45.2")]
+    print(len(g), "lignes Gascogne ?", g[-2:])
+    ids = sorted({str(r.get("geo_id_insee") or r.get("geo_id_wmo")) for r in rows})
+    print("ids non départementaux :", [i for i in ids if not re.fullmatch(r"\d{8}", i)][:40])
 
 
 def main():
-    print("maintenant", datetime.now(timezone.utc).isoformat())
-    x = get(f"{S3}/?prefix=data/OBS/BOUEES/&max-keys=200").decode()
-    print(re.findall(r"<Key>([^<]*)</Key>.*?<LastModified>([^<]*)</LastModified>.*?<Size>(\d+)", x, re.S))
-    x = get(f"{S3}/?prefix=data/OBS/&delimiter=/&max-keys=200").decode()
-    print(re.findall(r"<Prefix>([^<]*)</Prefix>", x))
-    raw = gzip.decompress(get(f"{S3}/data/OBS/BOUEES/marine_2026.csv.gz")).decode("utf-8", "replace")
-    lines = raw.splitlines()
-    print(len(lines), "lignes ; en-tête :", lines[0])
-    sep = ";" if lines[0].count(";") > lines[0].count(",") else ","
-    rows = list(csv.DictReader(io.StringIO(raw), delimiter=sep))
-    ids = {}
-    for r in rows:
-        k = tuple(r.get(c) for c in list(r.keys())[:2])
-        ids[k] = ids.get(k, 0) + 1
-    print("plateformes :", sorted(ids.items())[:60])
-    g = [r for r in rows if any("62001" in (v or "") or "GASCOGNE" in (v or "").upper() for v in r.values())]
-    print(len(g), "lignes Gascogne")
-    for r in g[-4:]:
-        print({k: v for k, v in r.items() if v not in ("", None)})
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+    d = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    for u in (f"{API}/paquet/horaire?date={d}&format=json", f"{API}/paquet/stations/horaire?date={d}&format=json",
+              f"{API}/paquet/horaire?id_station=6200001&format=json", f"{API}/paquet/horaire?id-departement=99&format=json",
+              f"{API}/paquet/stations/horaire?id-departement=99&date={d}&format=json"):
+        b = get(u)
+        if b:
+            scan(b)
+    c = get("https://confluence-meteofrance.atlassian.net/wiki/rest/api/content/888143886?expand=body.storage", key=False)
+    if c:
+        txt = re.sub(r"<[^>]+>", " ", json.loads(c)["body"]["storage"]["value"])
+        i = txt.lower().find("bouées ancrées")
+        print(re.sub(r"\s+", " ", txt[max(0, i - 200): i + 3000]))
 
 
 if __name__ == "__main__":
