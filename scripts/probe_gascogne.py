@@ -1,7 +1,4 @@
-"""Exploration (9) : sources quasi temps réel (OSMC/GTS, Ogimet) et fréquence du fichier Météo-France."""
-import html
-import json
-import re
+"""Exploration (10) : messages Ogimet de la bouée Gascogne (BUOY et SHIP) et direction des vagues."""
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -25,24 +22,18 @@ def get(u):
 
 def main():
     now = datetime.now(timezone.utc)
-    print("maintenant", now.isoformat())
-    since = (now - timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    print(get(f"https://osmc.noaa.gov/erddap/tabledap/OSMC_flattened.csv?platform_code,time,latitude,longitude,wvht,wspd,wdir,sst,dominant_wpd,wwpd&platform_code=%2262001%22&time>={since}")[:2500])
-    print(get(f"https://osmc.noaa.gov/erddap/tabledap/OSMC_flattened.csv?platform_code,time,wvht&platform_code=%226200001%22&time>={since}")[:800])
-    print(get(f"https://osmc.noaa.gov/erddap/info/OSMC_flattened/index.csv")[:3000])
-    b = get(f"https://www.ogimet.com/cgi-bin/getbuoy?block=62001&begin={(now - timedelta(hours=12)):%Y%m%d%H00}&end={now:%Y%m%d%H00}")
-    print(b[:1500])
-    c = get("https://confluence-meteofrance.atlassian.net/wiki/rest/api/content/888143886?expand=body.storage")
-    if c:
-        txt = html.unescape(re.sub(r"<[^>]+>", " ", json.loads(c)["body"]["storage"]["value"]))
-        i = txt.find("ancrées")
-        print(re.sub(r"\s+", " ", txt[max(0, i - 300): i + 1500]))
-    # Copernicus IBI : fichier du jour apparu ?
-    host, base = "https://s3.waw3-1.cloudferro.com/mdl-native-03", "native/INSITU_IBI_PHYBGCWAV_DISCRETE_MYNRT_013_033/cmems_obs-ins_ibi_phybgcwav_mynrt_na_irr_202311"
-    for k in range(2):
-        day = (now - timedelta(days=k)).strftime("%Y%m%d")
-        x = get(f"{host}/?list-type=2&max-keys=1000&prefix={base}/latest/{day}/")
-        print(re.findall(r"<Key>([^<]*6200001[^<]*)</Key>\s*<LastModified>([^<]*)", x))
+    b, e = (now - timedelta(hours=4)).strftime("%Y%m%d%H00"), now.strftime("%Y%m%d%H59")
+    print(get(f"https://www.ogimet.com/cgi-bin/getbuoy?block=62001&begin={b}&end={e}"))
+    for u in (f"https://www.ogimet.com/cgi-bin/getship?ship=62001&begin={b}&end={e}",
+              f"https://www.ogimet.com/cgi-bin/getbuoy?block=62001&begin={b}&end={e}&lang=en&bufr=yes",
+              f"https://www.ogimet.com/cgi-bin/getbufr?block=62001&begin={b}&end={e}",
+              f"https://www.ogimet.com/cgi-bin/getsynop?block=62001&begin={b}&end={e}",
+              f"https://www.ogimet.com/cgi-bin/getbuoy?block=62&begin={b}&end={e}"):
+        print(get(u)[:1500])
+    # fichier Météo-France : taille et fraîcheur
+    req = urllib.request.Request("https://meteofrance.s3.sbg.io.cloud.ovh.net/data/OBS/BOUEES/marine_2026.csv.gz", method="HEAD", headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        print("marine_2026 :", r.headers.get("Content-Length"), "octets, modifié", r.headers.get("Last-Modified"))
 
 
 if __name__ == "__main__":
