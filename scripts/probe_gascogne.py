@@ -1,50 +1,51 @@
-"""Exploration (4) : contenu et fraîcheur du fichier Copernicus de la bouée Gascogne (6200001)."""
-import re
+"""Exploration (5) : une source plus fraîche pour la bouée Gascogne (Météo-France, data.gouv)."""
+import json
+import os
+import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
-
-import netCDF4
-import numpy as np
 
 UA = "Mozilla/5.0 (compatible; quel-spot-oleron/probe)"
-SRC = [("https://s3.waw3-1.cloudferro.com/mdl-native-01", "native/INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030/cmems_obs-ins_glo_phybgcwav_mynrt_na_irr_202311"),
-       ("https://s3.waw3-1.cloudferro.com/mdl-native-03", "native/INSITU_IBI_PHYBGCWAV_DISCRETE_MYNRT_013_033/cmems_obs-ins_ibi_phybgcwav_mynrt_na_irr_202311")]
+KEY = os.environ.get("MF_API_KEY", "").strip()
 
 
-def get(u):
-    with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=120) as r:
-        return r.read()
+def get(u, key=False):
+    print(f"\n===== {u}")
+    h = {"User-Agent": UA, "accept": "*/*"}
+    if key:
+        h["apikey"] = KEY
+    try:
+        with urllib.request.urlopen(urllib.request.Request(u, headers=h), timeout=90) as r:
+            b = r.read().decode("utf-8", "replace")
+        print(f"[{len(b)} car.]")
+        return b
+    except urllib.error.HTTPError as e:
+        print("ERREUR", e.code, e.read()[:300].decode("utf-8", "replace").replace(KEY, "***") if KEY else "")
+    except Exception as e:
+        print("ERREUR", str(e)[:300])
+    return ""
 
 
 def main():
-    now = datetime.now(timezone.utc)
-    print("maintenant", now.isoformat())
-    for host, base in SRC:
-        keys = []
-        for k in range(3):
-            day = (now - timedelta(days=k)).strftime("%Y%m%d")
-            x = get(f"{host}/?list-type=2&max-keys=1000&prefix={base}/latest/{day}/").decode()
-            keys += [m for m in re.findall(r"<Key>([^<]*6200001[^<]*)</Key>", x)]
-            lm = re.findall(r"<Key>([^<]*6200001[^<]*)</Key>\s*<LastModified>([^<]*)", x)
-            print(day, lm)
-        m = get(f"{host}/?list-type=2&max-keys=1000&prefix={base}/monthly/MO/{now:%Y%m}/").decode()
-        print("mensuel", re.findall(r"<Key>([^<]*6200001[^<]*)</Key>\s*<LastModified>([^<]*)", m))
-        for key in keys[:3]:
-            print(f"\n----- {key}")
-            b = get(f"{host}/{key}")
-            ds = netCDF4.Dataset("mem", memory=b)
-            print("attributs :", {a: getattr(ds, a) for a in ("platform_code", "platform_name", "wmo_platform_code", "institution", "last_latitude_observation", "last_longitude_observation") if hasattr(ds, a)})
-            print("dimensions :", {k: len(v) for k, v in ds.dimensions.items()})
-            t = netCDF4.num2date(ds["TIME"][:], ds["TIME"].units, only_use_cftime_datetimes=False)
-            print("temps :", t[0], "->", t[-1], f"({len(t)} pas)")
-            for name, v in ds.variables.items():
-                if name.endswith("_QC") or name in ("TIME", "LATITUDE", "LONGITUDE", "POSITION_QC", "TIME_QC"):
-                    continue
-                a = np.ma.filled(np.ma.asarray(v[:], dtype=float), np.nan)
-                if a.ndim == 2:
-                    a = a[:, 0]
-                last = [round(float(x), 2) for x in a[-6:]] if a.ndim == 1 and len(a) == len(t) else a.shape
-                print(f"  {name:10s} {getattr(v, 'long_name', '')[:50]:50s} {getattr(v, 'units', '')!s:10s} {last}")
+    api = "https://public-api.meteofrance.fr/public"
+    for u in (f"{api}/DPObs/v1/liste-stations", f"{api}/DPPaquetObs/v2/liste-stations"):
+        b = get(u, True)
+        lines = b.splitlines()
+        print(lines[:2])
+        print([l for l in lines if any(s in l.upper() for s in ("GASCOGNE", "62001", "BOUEE", "BOUÉE"))][:20])
+    for u in (f"{api}/DPObs/v1/station/horaire?id_station=62001&format=json",
+              f"{api}/DPObs/v1/station/infrahoraire-6m?id_station=62001&format=json",
+              f"{api}/DPPaquetObs/v2/paquet/horaire?id_station=62001&format=json",
+              f"{api}/DPPaquetObs/v2/paquet/stations/horaire?id-departement=99&format=json",
+              f"{api}/DPObs/v1/openapi.json", f"{api}/DPPaquetObs/v2/openapi.json"):
+        print(get(u, True)[:1500])
+    for q in ("bouées", "observations marines", "bouee gascogne", "données marines météo-france"):
+        b = get("https://www.data.gouv.fr/api/1/datasets/?page_size=6&q=" + urllib.request.quote(q))
+        try:
+            for d in json.loads(b).get("data", []):
+                print("-", d.get("title"), "|", d.get("organization", {}).get("name"), "|", d.get("page"))
+        except ValueError:
+            pass
+    print(get("https://www.ogimet.com/cgi-bin/getbuoy?block=62001&begin=202612030000&end=202612031200")[:1500])
 
 
 if __name__ == "__main__":

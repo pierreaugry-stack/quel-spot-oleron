@@ -16,6 +16,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Bouée Gascogne
+        env:
+          MF_API_KEY: ${{ secrets.MF_API_KEY }}
         run: |
           pip install -q netCDF4 numpy
           python scripts/probe_gascogne.py
