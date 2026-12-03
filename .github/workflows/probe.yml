@@ -16,4 +16,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Bouée Gascogne
-        run: python scripts/probe_gascogne.py
+        run: |
+          pip install -q netCDF4 numpy
+          python scripts/probe_gascogne.py
