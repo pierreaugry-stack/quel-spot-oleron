@@ -1,31 +1,40 @@
-"""Exploration (6) : jeux de données « bouées » de Météo-France sur data.gouv."""
-import json
+"""Exploration (7) : contenu du fichier Météo-France des bouées et autres fichiers du dossier."""
+import csv
+import gzip
+import io
+import re
 import urllib.request
+from datetime import datetime, timezone
 
 UA = "Mozilla/5.0 (compatible; quel-spot-oleron/probe)"
+S3 = "https://meteofrance.s3.sbg.io.cloud.ovh.net"
 
 
 def get(u):
-    with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=120) as r:
+    with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=180) as r:
         return r.read()
 
 
 def main():
-    d = json.loads(get("https://www.data.gouv.fr/api/1/datasets/archives-annuelles-des-observations-bouees/"))
-    org = d["organization"]["id"]
-    print(d["title"], "|", d["description"][:1200])
-    for r in d["resources"][:8]:
-        print("  ", r["title"], r["url"], r.get("last_modified"))
-    seen = set()
-    for q in ("bouées", "bouee", "marine", "navires", "observations marines"):
-        for x in json.loads(get(f"https://www.data.gouv.fr/api/1/datasets/?organization={org}&page_size=20&q=" + urllib.request.quote(q)))["data"]:
-            if x["id"] in seen:
-                continue
-            seen.add(x["id"])
-            print("\n-", x["title"], "|", x["page"], "|", x.get("last_update"))
-            print("  ", (x.get("description") or "")[:400].replace("\n", " "))
-            for r in sorted(x["resources"], key=lambda r: r.get("last_modified") or "", reverse=True)[:5]:
-                print("    ", r["title"], r["url"], r.get("last_modified"), r.get("filesize"))
+    print("maintenant", datetime.now(timezone.utc).isoformat())
+    x = get(f"{S3}/?prefix=data/OBS/BOUEES/&max-keys=200").decode()
+    print(re.findall(r"<Key>([^<]*)</Key>.*?<LastModified>([^<]*)</LastModified>.*?<Size>(\d+)", x, re.S))
+    x = get(f"{S3}/?prefix=data/OBS/&delimiter=/&max-keys=200").decode()
+    print(re.findall(r"<Prefix>([^<]*)</Prefix>", x))
+    raw = gzip.decompress(get(f"{S3}/data/OBS/BOUEES/marine_2026.csv.gz")).decode("utf-8", "replace")
+    lines = raw.splitlines()
+    print(len(lines), "lignes ; en-tête :", lines[0])
+    sep = ";" if lines[0].count(";") > lines[0].count(",") else ","
+    rows = list(csv.DictReader(io.StringIO(raw), delimiter=sep))
+    ids = {}
+    for r in rows:
+        k = tuple(r.get(c) for c in list(r.keys())[:2])
+        ids[k] = ids.get(k, 0) + 1
+    print("plateformes :", sorted(ids.items())[:60])
+    g = [r for r in rows if any("62001" in (v or "") or "GASCOGNE" in (v or "").upper() for v in r.values())]
+    print(len(g), "lignes Gascogne")
+    for r in g[-4:]:
+        print({k: v for k, v in r.items() if v not in ("", None)})
 
 
 if __name__ == "__main__":
