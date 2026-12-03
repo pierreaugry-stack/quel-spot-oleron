@@ -23,6 +23,7 @@
   --s0:#e3e8ea; --s1:#cfe0d9; --s2:#9fcfbd; --s3:#4fae95; --s4:#13806c; --s5:#0b5546;
   --w1:#7fb6cf; --w2:#2f8fbd; --w3:#e2a33b; --w4:#d4612a; --w5:#a3262a;
   --good:#13806c; --mid:#a86a00; --bad:#b3261e; --sand:#f3e7cc;
+  --dial-ring:#f6f8f9; --dial-in:#0b2a63; --dial-red:#c62828; --dial-needle:#e53935;
   --display:"Archivo","Helvetica Neue",Arial,sans-serif; --body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
   color-scheme:light;
 }
@@ -31,13 +32,15 @@
   --accent:#5cc0de; --tidefill:rgba(92,192,222,.15); --obs:#eef4f5; --obs2:#6b7f85; --fc:#5cc0de;
   --s0:#1c2a2e; --s1:#1f3b35; --s2:#25594c; --s3:#2f8a72; --s4:#47b494; --s5:#7fdcbc;
   --w1:#5d93ab; --w2:#3f8fb5; --w3:#e0a548; --w4:#e07a45; --w5:#ff6b6b;
-  --good:#47b494; --mid:#f0a840; --bad:#ff8a80; --sand:#3a3424; color-scheme:dark}}
+  --good:#47b494; --mid:#f0a840; --bad:#ff8a80; --sand:#3a3424; color-scheme:dark;
+  --dial-ring:#dfe8eb; --dial-in:#0d2557; --dial-red:#b71c1c; --dial-needle:#ff3b30}}
 :root[data-theme="dark"]{
   --bg:#0c181c; --panel:#132328; --fg:#e4eef0; --muted:#93a8ae; --line:#24383e; --grid:#1f3237; --night:rgba(0,0,0,.25);
   --accent:#5cc0de; --tidefill:rgba(92,192,222,.15); --obs:#eef4f5; --obs2:#6b7f85; --fc:#5cc0de;
   --s0:#1c2a2e; --s1:#1f3b35; --s2:#25594c; --s3:#2f8a72; --s4:#47b494; --s5:#7fdcbc;
   --w1:#5d93ab; --w2:#3f8fb5; --w3:#e0a548; --w4:#e07a45; --w5:#ff6b6b;
-  --good:#47b494; --mid:#f0a840; --bad:#ff8a80; --sand:#3a3424; color-scheme:dark}
+  --good:#47b494; --mid:#f0a840; --bad:#ff8a80; --sand:#3a3424; color-scheme:dark;
+  --dial-ring:#dfe8eb; --dial-in:#0d2557; --dial-red:#b71c1c; --dial-needle:#ff3b30}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
@@ -225,6 +228,28 @@ h3{font-size:1.02rem;font-weight:700;margin-bottom:8px}
 .hs0{--hc:#5b6f77} .hs1{--hc:#22759e} .hs2{--hc:#127261} .hs3{--hc:#4d7a14} .hs4{--hc:#4446b0} .hs5{--hc:#a8459f} .hs6{--hc:#c0392b}
 td.hs0,td.hs1,td.hs2,td.hs3,td.hs4,td.hs5,td.hs6{background:var(--hc)}
 @media (max-width:520px){.bsub b{font-size:1rem}.bsub>div{padding:0 7px}.seg button{padding:7px 10px;font-size:13px}}
+/* Rose des vents (fiche vent) */
+.wgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,220px);gap:10px;align-items:center}
+.wstats{display:flex;flex-direction:column;gap:10px;min-width:0}
+.wstats b{display:block;font:800 clamp(1.9rem,8vw,2.6rem)/1.05 var(--display);color:var(--accent);font-variant-numeric:tabular-nums}
+.wstats b small{font-size:.5em;margin-left:3px}
+.wstats .m{display:block;font-size:12.5px}
+.wnote{margin:0;font-size:11.5px!important}
+.wdial{width:100%;height:auto;display:block}
+.wd-ring{fill:var(--dial-ring);stroke:var(--line)}
+.wd-in{fill:var(--dial-in)}
+.wd-tick{stroke:var(--dial-in);stroke-width:2.2;stroke-linecap:round}
+.wd-deg{fill:var(--dial-red);font:600 11.5px var(--body);text-anchor:middle;dominant-baseline:central}
+.wd-card{fill:#fff;font:600 10.5px var(--body);text-anchor:middle;dominant-baseline:central;opacity:.92}
+.wd-needle{fill:var(--dial-needle)}
+.wd-speed{fill:#fff;font:700 30px var(--display);text-anchor:middle;font-variant-numeric:tabular-nums}
+.wd-unit{font:500 11px var(--body)}
+.wd-bar{stroke:#fff;stroke-width:2}
+.wd-angle{fill:#fff;font:600 24px var(--display);text-anchor:middle;font-variant-numeric:tabular-nums}
+.seg.mini{align-self:center;padding:2px;border-radius:999px}
+.seg.mini button{padding:3px 10px;font-size:12.5px;border-radius:999px}
+@media (max-width:420px){.wgrid{grid-template-columns:minmax(0,1fr) 150px}}
+@media (max-width:340px){.wgrid{grid-template-columns:1fr}.wdial{max-width:220px;margin:0 auto}}
 /* Reviews */
 .rvlayout{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:14px;align-items:start}
 @media (max-width:900px){.rvlayout{grid-template-columns:1fr}}
@@ -344,15 +369,15 @@ footer p{font-size:12px;color:var(--muted);max-width:90ch;margin:0}
 </footer>
 <div id="tip" hidden></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/config.js?v=4.7"></script>
-<script src="js/core.js?v=4.7"></script>
-<script src="js/coast.js?v=4.7"></script>
-<script src="js/map.js?v=4.7"></script>
-<script src="js/views.js?v=4.7"></script>
-<script src="js/direct.js?v=4.7"></script>
-<script src="js/buoy.js?v=4.7"></script>
-<script src="js/wind.js?v=4.7"></script>
-<script src="js/reviews.js?v=4.7"></script>
-<script src="js/main.js?v=4.7"></script>
+<script src="js/config.js?v=4.8"></script>
+<script src="js/core.js?v=4.8"></script>
+<script src="js/coast.js?v=4.8"></script>
+<script src="js/map.js?v=4.8"></script>
+<script src="js/views.js?v=4.8"></script>
+<script src="js/direct.js?v=4.8"></script>
+<script src="js/buoy.js?v=4.8"></script>
+<script src="js/wind.js?v=4.8"></script>
+<script src="js/reviews.js?v=4.8"></script>
+<script src="js/main.js?v=4.8"></script>
 </body>
 </html>

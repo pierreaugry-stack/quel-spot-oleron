@@ -65,7 +65,7 @@ function renderDirect() {
 }
 function rowValue(s) {
   const l = s.last; if (!l || s.off) return "–";
-  if (D.cat === "vent") return `${arrow(l.d)} ${fmt(l.v, 0)} <small>km/h</small>`;
+  if (D.cat === "vent") return `${arrow(l.d)} ${fmt(wv(l.v), 0)} <small>${wu()}</small>`;
   if (s.kind === "tide") return `${fmt(l.lvl, 2)} <small>m</small>`;
   return `${fmt(l.hs)} <small>m</small> · ${fmt(l.per, 0)} <small>s</small>`;
 }
@@ -157,7 +157,7 @@ function renderDMap(list) {
   const bounds = [];
   list.forEach(s => {
     const sel = s.key === D.sel[D.cat], cls = s.off ? "off" : D.cat === "vent" ? (s.key.startsWith("mf") ? "mf" : "wind") : s.kind === "tide" ? "tide" : s.net === "mf" ? "mf" : "";
-    const val = s.off || !s.last ? "×" : D.cat === "vent" ? `${arrow(s.last.d)} ${fmt(s.last.v, 0)}` : s.kind === "tide" ? fmt(s.last.lvl, 2) + " m" : fmt(s.last.hs) + " m";
+    const val = s.off || !s.last ? "×" : D.cat === "vent" ? `${arrow(s.last.d)} ${fmt(wv(s.last.v), 0)}` : s.kind === "tide" ? fmt(s.last.lvl, 2) + " m" : fmt(s.last.hs) + " m";
     const mk = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "ico", html: `<div class="dpin ${cls}${sel ? " sel" : ""}">${val}</div><div class="dlab">${esc(s.name)}</div>`, iconSize: [0, 0] }), title: s.name, zIndexOffset: sel ? 1000 : 0 }).addTo(D.layer);
     mk.on("click", () => selectStation(s.key));
     bounds.push([s.lat, s.lon]);
