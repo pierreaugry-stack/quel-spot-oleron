@@ -1,45 +1,44 @@
-"""Exploration (2) : bouée Météo-France Gascogne (OMM 62001, Copernicus 6200001)."""
-import json
+"""Exploration (3) : trouver la bouée Gascogne (6200001) dans Copernicus Marine in situ."""
+import re
 import urllib.request
-from datetime import datetime, timedelta, timezone
 
 UA = "Mozilla/5.0 (compatible; quel-spot-oleron/probe)"
-S3 = "https://s3.waw3-1.cloudferro.com/mdl-native-12/native/INSITU_IBI_PHYBGCWAV_DISCRETE_MYNRT_013_033"
 
 
-def get(u, n=3000):
+def get(u):
     print(f"\n===== {u}")
     try:
-        req = urllib.request.Request(u, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=90) as r:
-            b = r.read()
-        print(f"[{len(b)} octets]")
+        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=90) as r:
+            b = r.read().decode("utf-8", "replace")
+        print(f"[{len(b)} car.]")
         return b
     except Exception as e:
         print("ERREUR", str(e)[:300])
-        return None
-
-
-def show(b, n=3000):
-    if b:
-        print(b[:n].decode("utf-8", "replace"))
+        return ""
 
 
 def main():
-    for q in ("6200001", "Gascogne", "VHM0"):
-        b = get(f"https://erddap.emodnet-physics.eu/erddap/search/index.json?page=1&itemsPerPage=40&searchFor={q}")
-        if b:
-            for row in json.loads(b)["table"]["rows"]:
-                print("-", row[-1], "|", row[6][:90])
-    # Copernicus Marine in situ : seaux S3 publics (lecture anonyme)
-    for prefix in ("", "/cmems_obs-ins_ibi_phybgcwav_mynrt_na_irr_202311", "/cmems_obs-ins_ibi_phybgcwav_mynrt_na_irr_202311/latest"):
-        show(get(f"{S3}{prefix}/?list-type=2&delimiter=/&max-keys=50" if False else
-                 f"https://s3.waw3-1.cloudferro.com/mdl-native-12/?list-type=2&delimiter=/&max-keys=60&prefix=native/INSITU_IBI_PHYBGCWAV_DISCRETE_MYNRT_013_033{prefix}/"), 4000)
-    d = datetime.now(timezone.utc)
-    for k in range(2):
-        day = (d - timedelta(days=k)).strftime("%Y%m%d")
-        show(get(f"https://s3.waw3-1.cloudferro.com/mdl-native-12/?list-type=2&max-keys=20&prefix=native/INSITU_IBI_PHYBGCWAV_DISCRETE_MYNRT_013_033/cmems_obs-ins_ibi_phybgcwav_mynrt_na_irr_202311/latest/{day}/IR_LATEST_TS_MO_6200001"), 4000)
-    show(get("https://s3.waw3-1.cloudferro.com/mdl-native-12/?list-type=2&max-keys=5&prefix=native/INSITU_IBI_PHYBGCWAV_DISCRETE_MYNRT_013_033/cmems_obs-ins_ibi_phybgcwav_mynrt_na_irr_202311/monthly/MO/"), 3000)
+    for p in ("INSITU_IBI_PHYBGCWAV_DISCRETE_MYNRT_013_033", "INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030"):
+        b = get(f"https://stac.marine.copernicus.eu/metadata/{p}/product.stac.json")
+        print(b[:1500])
+        for href in sorted(set(re.findall(r'"href"\s*:\s*"([^"]+)"', b)))[:40]:
+            print("  href", href)
+    for n in range(1, 15):
+        b = get(f"https://s3.waw3-1.cloudferro.com/mdl-native-{n:02d}/?list-type=2&delimiter=/&max-keys=200&prefix=native/")
+        ins = re.findall(r"<Prefix>(native/INSITU[^<]*)</Prefix>", b)
+        print("  INSITU :", ins)
+        for pre in ins:
+            if "IBI" in pre or "GLO" in pre:
+                b2 = get(f"https://s3.waw3-1.cloudferro.com/mdl-native-{n:02d}/?list-type=2&delimiter=/&max-keys=50&prefix={pre}")
+                subs = re.findall(r"<Prefix>([^<]*)</Prefix>", b2)
+                print("  sous-dossiers :", subs)
+                for s in subs[1:3]:
+                    b3 = get(f"https://s3.waw3-1.cloudferro.com/mdl-native-{n:02d}/?list-type=2&delimiter=/&max-keys=50&prefix={s}")
+                    print("   ", re.findall(r"<Prefix>([^<]*)</Prefix>", b3)[:20])
+                    b4 = get(f"https://s3.waw3-1.cloudferro.com/mdl-native-{n:02d}/?list-type=2&max-keys=10&prefix={s}latest/")
+                    print("   ", re.findall(r"<Key>([^<]*)</Key>", b4)[:5])
+                    hits = get(f"https://s3.waw3-1.cloudferro.com/mdl-native-{n:02d}/?list-type=2&max-keys=1000&prefix={s}monthly/MO/")
+                    print("    MO 6200001 :", [k for k in re.findall(r"<Key>([^<]*)</Key>", hits) if "6200001" in k][:5])
 
 
 if __name__ == "__main__":
