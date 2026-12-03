@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,7 +34,7 @@ jobs:
         run: python scripts/fetch_obs.py data/obs.json
       - name: Créneau de 3 h pour la grille de la carte
         id: slot
-        run: echo "slot=$(date -u +%Y%m%d)-$(( $(date -u +%H) / 3 ))" >> "$GITHUB_OUTPUT"
+        run: echo "slot=$(date -u +%Y%m%d)-$(( 10#$(date -u +%H) / 3 ))" >> "$GITHUB_OUTPUT"
       - name: Grille en cache
         id: gridcache
         uses: actions/cache@v4
@@ -47,7 +47,7 @@ jobs:
         run: python scripts/fetch_grid.py data/grid.json
       - name: Créneau de 6 h pour la houle côtière
         id: slot6
-        run: echo "slot=$(date -u +%Y%m%d)-$(( $(date -u +%H) / 6 ))" >> "$GITHUB_OUTPUT"
+        run: echo "slot=$(date -u +%Y%m%d)-$(( 10#$(date -u +%H) / 6 ))" >> "$GITHUB_OUTPUT"
       - name: Houle côtière en cache
         id: ww3cache
         uses: actions/cache@v4
@@ -85,5 +85,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+      # La publication échoue parfois chez GitHub (« No artifacts named github-pages ») :
+      # on attend un peu et on retente une fois avant de déclarer l'échec.
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Pause avant nouvelle tentative
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+      - id: deployment2
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
