@@ -26,13 +26,15 @@ function windStations() {
 }
 function swellStations() {
   const out = [];
-  (S.obs?.buoys || []).forEach((b, i) => {
-    const series = b.series.filter(r => r.hs != null).map(r => ({ t: +new Date(r.t), hs: r.hs, hmax: r.hmax, tp: r.tp ?? r.th, dir: r.dir, sst: r.sst }));
-    const fc = S.buoyFc?.[i];
-    out.push({ key: "b" + b.id, group: "Bouées houlographes Candhis", src: `Candhis ${b.id} · ${b.lat.toFixed(3)} N, ${Math.abs(b.lon).toFixed(3)} O · fond ${b.depth ?? "–"} m${b.id === "01705" ? " · abritée dans l'estuaire" : ""}`,
-      name: b.name, lat: b.lat, lon: b.lon, kind: "buoy", series,
-      fc: fc ? fc.time.map((t, k) => ({ t: +new Date(t + ":00Z"), hs: fc.wave_height[k], tp: fc.wave_period?.[k], dir: fc.wave_direction?.[k] })).filter(r => r.hs != null) : [] });
+  const buoys = (S.obs?.buoys || []).map((b, i) => {
+    const mf = b.net === "mf";
+    return { key: "b" + b.id, net: b.net || "candhis", kind: "buoy", name: b.name, lat: b.lat, lon: b.lon,
+      group: mf ? "Bouée hauturière Météo-France" : "Bouées houlographes Candhis",
+      src: mf ? `Météo-France ${b.id} · ${fmt(b.lat, 2)} N, ${fmt(Math.abs(b.lon), 2)} O · plein océan, à 300 km à l'ouest d'Oléron · une mesure par heure`
+              : `Candhis ${b.id} · ${b.lat.toFixed(3)} N, ${Math.abs(b.lon).toFixed(3)} O · fond ${b.depth ?? "–"} m${b.id === "01705" ? " · abritée dans l'estuaire" : ""}`,
+      series: buoySeries(b), fc: buoyFcSeries(S.buoyFc?.[i]) };
   });
+  out.push(...buoys.filter(b => b.net === "mf"), ...buoys.filter(b => b.net !== "mf"));
   if (S.gauge?.length) out.push({ key: "tide", group: "Marée", src: "Marégraphe SHOM · hauteur au-dessus du zéro des cartes · mesure chaque minute", name: TIDE_GAUGE.name, lat: TIDE_GAUGE.lat, lon: TIDE_GAUGE.lon, kind: "tide",
     series: S.gauge.map(p => ({ t: +p.t, lvl: p.v })), fc: [] });
   out.forEach(s => { s.last = s.series[s.series.length - 1]; s.age = s.last ? Date.now() - s.last.t : Infinity; s.off = s.age > 6 * H; });
@@ -65,10 +67,11 @@ function rowValue(s) {
   const l = s.last; if (!l || s.off) return "–";
   if (D.cat === "vent") return `${arrow(l.d)} ${fmt(l.v, 0)} <small>km/h</small>`;
   if (s.kind === "tide") return `${fmt(l.lvl, 2)} <small>m</small>`;
-  return `${fmt(l.hs)} <small>m</small> · ${fmt(l.tp, 0)} <small>s</small>`;
+  return `${fmt(l.hs)} <small>m</small> · ${fmt(l.per, 0)} <small>s</small>`;
 }
 function renderDetail(s) {
   const el = $("#ddetail"); if (!s) { el.innerHTML = ""; return; }
+  if (s.kind === "buoy") { renderBuoy(s); return; }
   const ranges = D.cat === "vent" ? [3, 6, 12, 24] : s.kind === "tide" ? [6, 12, 24] : [6, 12, 24, 48];
   let r = D.range[D.cat]; if (!ranges.includes(r)) r = ranges[ranges.length - 1];
   const from = Date.now() - r * H, l = s.last;
@@ -152,7 +155,7 @@ function renderDMap(list) {
   D.layer.clearLayers();
   const bounds = [];
   list.forEach(s => {
-    const sel = s.key === D.sel[D.cat], cls = s.off ? "off" : D.cat === "vent" ? (s.key.startsWith("mf") ? "mf" : "wind") : s.kind === "tide" ? "tide" : "";
+    const sel = s.key === D.sel[D.cat], cls = s.off ? "off" : D.cat === "vent" ? (s.key.startsWith("mf") ? "mf" : "wind") : s.kind === "tide" ? "tide" : s.net === "mf" ? "mf" : "";
     const val = s.off || !s.last ? "×" : D.cat === "vent" ? `${arrow(s.last.d)} ${fmt(s.last.v, 0)}` : s.kind === "tide" ? fmt(s.last.lvl, 2) + " m" : fmt(s.last.hs) + " m";
     const mk = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "ico", html: `<div class="dpin ${cls}${sel ? " sel" : ""}">${val}</div><div class="dlab">${esc(s.name)}</div>`, iconSize: [0, 0] }), title: s.name, zIndexOffset: sel ? 1000 : 0 }).addTo(D.layer);
     mk.on("click", () => selectStation(s.key));

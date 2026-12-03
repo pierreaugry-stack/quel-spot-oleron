@@ -259,7 +259,7 @@ function scoreAll() {
 async function loadObs() { return getJSON(`data/obs.json?ts=${Date.now()}`, 15000); }
 async function loadBuoyForecast(buoys) {
   if (!buoys.length) return [];
-  const j = await getJSON(`https://marine-api.open-meteo.com/v1/marine?${qs({ latitude: buoys.map(b => b.lat).join(","), longitude: buoys.map(b => b.lon).join(","), hourly: "wave_height,wave_period,wave_direction", models: "meteofrance_wave", timezone: "GMT", past_days: 2, forecast_days: 2 })}`);
+  const j = await getJSON(`https://marine-api.open-meteo.com/v1/marine?${qs({ latitude: buoys.map(b => b.lat).join(","), longitude: buoys.map(b => b.lon).join(","), hourly: "wave_height,wave_period,wave_direction", models: "meteofrance_wave", timezone: "GMT", past_days: 7, forecast_days: 3 })}`);
   return arr(j).map(x => x.hourly);
 }
 /* AROME HD aux anémomètres Météo-France (pour comparer prévu / mesuré) */

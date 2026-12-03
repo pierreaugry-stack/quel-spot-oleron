@@ -5,6 +5,9 @@ d'un autre site : ce script tourne dans GitHub Actions (toutes les 30 min) et pu
 le résultat à côté de la page. Une seule requête par bouée et par passage.
 """
 import base64
+import csv
+import gzip
+import io
 import json
 import os
 import re
@@ -160,6 +163,129 @@ def fetch_mf(key: str) -> list:
     return out
 
 
+# Bouée hauturière Météo-France « Gascogne » (OMM 62001), au large du golfe : la houle qui arrive
+# sur Oléron y passe 6 à 10 h plus tôt.
+# - temps réel : messages BUOY (FM 18) relayés par Ogimet, une mesure par heure, quelques minutes
+#   après l'heure ; ils donnent hauteur, période moyenne, vent, températures, mais pas la direction ;
+# - direction des vagues : fichier annuel Météo-France (data.gouv), mis à jour une fois par jour.
+GASCOGNE = {"id": "62001", "name": "Gascogne", "lat": 45.23, "lon": -5.02, "depth": None, "net": "mf"}
+OGIMET_URL = "https://www.ogimet.com/cgi-bin/getbuoy?block=62001&begin={b}&end={e}"
+MF_BUOY_URL = "https://meteofrance.s3.sbg.io.cloud.ovh.net/data/OBS/BOUEES/marine_{y}.csv.gz"
+MF_BUOY_CACHE_H = 6  # le fichier annuel ne change qu'une fois par jour
+
+
+def get_text(url: str, timeout: int = 60) -> str:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=timeout) as r:
+        data = r.read()
+    return (gzip.decompress(data) if url.endswith(".gz") else data).decode("utf-8", "replace")
+
+
+def decode_buoy(msg: str) -> dict:
+    """Décode un message BUOY (FM 18) : sections 1 (air) et 2 (mer). Champs absents = None."""
+    g = msg.replace("=", " ").split()
+    if len(g) < 6 or g[0] != "ZZYY":
+        return {}
+    knots = g[3][-1:] in ("3", "4")  # iw : 3/4 = nœuds, 0/1 (ou absent) = m/s
+    out, sec = {}, 0
+    for x in g[6:]:
+        if len(x) != 5:
+            continue
+        if x.startswith("111"):
+            sec = 1; continue
+        if x.startswith("222"):
+            sec = 2; continue
+        if x[:3] in ("333", "444", "555", "888") or x.startswith("666"):
+            sec = 3; continue
+        if "/" in x:
+            continue
+        if sec == 1:
+            if x[0] == "0":
+                dd, ff = int(x[1:3]) * 10, int(x[3:5])
+                out["wd"], out["ws"] = (None if dd == 990 else dd), round(ff * (1.852 if knots else 3.6), 1)
+            elif x[0] == "1" and x[1] in "01":
+                out["air"] = (-1 if x[1] == "1" else 1) * int(x[2:]) / 10
+            elif x[0] == "4" and x[1] in "09":
+                p = int(x[1:]) / 10
+                out["pmer"] = p + (1000 if p < 100 else 0)
+        elif sec == 2:
+            if x[0] == "0" and x[1] in "01":
+                out["sst"] = (-1 if x[1] == "1" else 1) * int(x[2:]) / 10
+            elif x[:2] == "20":
+                out["tm"] = int(x[2:]) / 10
+            elif x[:2] == "21":
+                out["hs"] = int(x[2:]) / 10
+            elif x[0] == "1":
+                out.setdefault("tm", float(int(x[1:3])))
+                out.setdefault("hs", int(x[3:5]) * 0.5)
+    # 1PPHH (arrondi) précède 20PPP / 21HHH (au dixième) : setdefault garde les valeurs précises
+    return out
+
+
+def parse_ogimet(text: str) -> list:
+    rows = []
+    for line in text.splitlines():
+        parts = line.split(",", 8)
+        if len(parts) < 9 or parts[2].strip() != "62001":
+            continue
+        try:
+            t = datetime(*map(int, parts[3:8]), tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            continue
+        d = decode_buoy(parts[8])
+        if d.get("hs") is not None:
+            rows.append({"t": t, **d})
+    return rows
+
+
+def parse_mf_buoys(text: str, wmo: str = "6200001") -> list:
+    """Lignes de la bouée dans le fichier annuel Météo-France (températures en kelvins, vent en m/s)."""
+    out = []
+    for r in csv.DictReader(io.StringIO(text), delimiter=";"):
+        if (r.get("geo_id_wmo") or "").strip() != wmo:
+            continue
+        t = (r.get("validity_time") or "").strip()
+        k = lambda f: None if num(r.get(f)) is None else round(num(r.get(f)) - 273.15, 1)
+        ff = num(r.get("ff"))
+        out.append({"t": t, "hs": num(r.get("haut_vag")), "tm": num(r.get("per_moy_vag")), "dir": num(r.get("dir_vag")),
+                    "ws": None if ff is None else round(ff * 3.6, 1), "wd": num(r.get("dd")), "air": k("t"), "sst": k("tmer")})
+    return out
+
+
+def fetch_gascogne(cache: Path, days: int = 8) -> dict:
+    now = datetime.now(timezone.utc)
+    entry = dict(GASCOGNE, series=[], error=None, dirNote=None)
+    # 1. fichier Météo-France (direction), gardé MF_BUOY_CACHE_H heures
+    mf = []
+    try:
+        c = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else None
+        if c and (now - datetime.fromisoformat(c["fetched"].replace("Z", "+00:00"))).total_seconds() < MF_BUOY_CACHE_H * 3600:
+            mf = c["rows"]
+        else:
+            years = sorted({now.year, (now - timedelta(days=days)).year})
+            for y in years:
+                mf += parse_mf_buoys(get_text(MF_BUOY_URL.format(y=y), 180))
+            since = (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            mf = [r for r in mf if r["t"] >= since]
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps({"fetched": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "rows": mf}, separators=(",", ":")), encoding="utf-8")
+    except Exception as e:
+        entry["dirNote"] = "fichier Météo-France indisponible : " + str(e)[:120]
+    # 2. temps réel Ogimet
+    live = []
+    try:
+        b = (now - timedelta(days=days)).strftime("%Y%m%d%H00")
+        live = parse_ogimet(get_text(OGIMET_URL.format(b=b, e=now.strftime("%Y%m%d%H59")), 60))
+    except Exception as e:
+        entry["error"] = "Ogimet : " + str(e)[:150]
+    rows = {r["t"]: dict(r) for r in mf}
+    for r in live:  # le message temps réel fait foi ; la direction vient du fichier Météo-France
+        base = rows.get(r["t"], {})
+        rows[r["t"]] = {**base, **{k: v for k, v in r.items() if v is not None}}
+    entry["series"] = sorted(({k: v for k, v in r.items() if v is not None} for r in rows.values()), key=lambda r: r["t"])
+    print(f"Gascogne : {len(live)} messages Ogimet, {len(mf)} lignes Météo-France, {sum('dir' in r for r in entry['series'])} avec direction")
+    return entry
+
+
 def main(out: Path) -> int:
     result = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "buoys": [], "stations": [], "stationsNote": None}
     key = os.environ.get("MF_API_KEY", "").strip()
@@ -179,14 +305,17 @@ def main(out: Path) -> int:
     for b in BUOYS:
         entry = dict(b, series=[], error=None)
         try:
-            entry["series"] = parse(fetch(b["id"]))[-96:]
+            entry["series"] = parse(fetch(b["id"]))[-400:]
             ok += bool(entry["series"])
         except Exception as e:  # une bouée en panne ne bloque pas les autres
             entry["error"] = str(e)[:200]
         result["buoys"].append(entry)
+    g = fetch_gascogne(out.parent / "gascogne_mf.json")
+    ok += bool(g["series"])
+    result["buoys"].append(g)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"{ok}/{len(BUOYS)} bouées avec des données -> {out}")
+    print(f"{ok}/{len(BUOYS) + 1} bouées avec des données -> {out}")
     return 0
 
 

@@ -180,6 +180,49 @@ h3{font-size:1.02rem;font-weight:700;margin-bottom:8px}
 .dpin.sel{outline:3px solid #f5c400;outline-offset:1px}
 .drow .val small{font:500 11px var(--mono);color:var(--muted)}
 .dlab{transform:translate(-50%,-2px);font:600 11px var(--body);color:#10232b;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff}
+/* Fiche bouée (onglet Direct) */
+.bh3{margin:4px 0 0;font:800 1.15rem var(--display)}
+.bhero{--hc:var(--muted);position:relative;border:1px solid var(--line);border-radius:16px;padding:14px 16px 14px 26px;display:flex;flex-direction:column;gap:10px;background:var(--panel)}
+.bhero::before{content:"";position:absolute;left:10px;top:14px;bottom:14px;width:5px;border-radius:3px;background:var(--hc)}
+.bhtop{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.bchips{display:flex;gap:6px;flex-wrap:wrap}
+.bchip{border:1px solid var(--line);border-radius:999px;padding:3px 11px;font:600 13px var(--body);font-variant-numeric:tabular-nums;white-space:nowrap}
+.blab{display:block;font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.bbig{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bbig b{display:block;font:800 clamp(2.6rem,10vw,3.6rem)/1.05 var(--display);color:var(--accent);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.bbig small{font-size:.55em;margin-left:2px}
+.bsub{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--night);border-radius:12px;padding:10px 4px}
+.bsub>div{padding:0 10px;border-left:1px solid var(--line);min-width:0}
+.bsub>div:first-child{border-left:0}
+.bsub b{font:700 1.2rem var(--display);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bsub small{display:block;font:500 .78rem var(--mono);color:var(--muted)}
+.seg{display:inline-flex;align-self:flex-end;gap:2px;background:var(--night);border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg.wide{align-self:stretch;display:flex}
+.seg.wide button{flex:1}
+.seg button{border:0;background:none;border-radius:9px;padding:7px 14px;font:600 14px var(--body);color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--panel)}
+.bread{display:flex;flex-direction:column;gap:6px;min-height:64px}
+.bcols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bcols b{font:700 1.15rem var(--display);font-variant-numeric:tabular-nums}
+.bcols b.none{color:var(--muted)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--obs);margin-right:6px;vertical-align:1px}
+.dot.fc{background:var(--fc)}
+.bchart{touch-action:pan-y}
+.btable{overflow-x:auto;border:1px solid var(--line);border-radius:14px;max-height:560px;overflow-y:auto}
+.btable table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+.btable th,.btable td{padding:8px 7px;text-align:center;white-space:nowrap;border-top:1px solid var(--line)}
+.btable thead small{display:block;font:500 10px var(--mono);text-transform:none}
+.btable td small{display:block;font:500 11px var(--mono);color:var(--muted)}
+.btable td.dir.model{color:var(--muted)}
+.btable thead th{position:sticky;top:0;background:var(--panel);font:600 12px var(--mono);color:var(--muted);border-top:0;z-index:1}
+.btable tbody th{font-weight:600}
+.btable tr.bday th{text-align:left;font:600 11.5px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:var(--bg)}
+.btable td.hs{color:#fff;font-weight:700}
+.btable td.fc{color:var(--fc);font-weight:600}
+.edot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--hc,var(--muted))}
+.hs0{--hc:#5b6f77} .hs1{--hc:#22759e} .hs2{--hc:#127261} .hs3{--hc:#4d7a14} .hs4{--hc:#4446b0} .hs5{--hc:#a8459f} .hs6{--hc:#c0392b}
+td.hs0,td.hs1,td.hs2,td.hs3,td.hs4,td.hs5,td.hs6{background:var(--hc)}
+@media (max-width:520px){.bsub b{font-size:1rem}.bsub>div{padding:0 7px}.seg button{padding:7px 10px;font-size:13px}}
 /* Reviews */
 .rvlayout{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:14px;align-items:start}
 @media (max-width:900px){.rvlayout{grid-template-columns:1fr}}
@@ -299,13 +342,14 @@ footer p{font-size:12px;color:var(--muted);max-width:90ch;margin:0}
 </footer>
 <div id="tip" hidden></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/config.js?v=4.5"></script>
-<script src="js/core.js?v=4.5"></script>
-<script src="js/coast.js?v=4.5"></script>
-<script src="js/map.js?v=4.5"></script>
-<script src="js/views.js?v=4.5"></script>
-<script src="js/direct.js?v=4.5"></script>
-<script src="js/reviews.js?v=4.5"></script>
-<script src="js/main.js?v=4.5"></script>
+<script src="js/config.js?v=4.6"></script>
+<script src="js/core.js?v=4.6"></script>
+<script src="js/coast.js?v=4.6"></script>
+<script src="js/map.js?v=4.6"></script>
+<script src="js/views.js?v=4.6"></script>
+<script src="js/direct.js?v=4.6"></script>
+<script src="js/buoy.js?v=4.6"></script>
+<script src="js/reviews.js?v=4.6"></script>
+<script src="js/main.js?v=4.6"></script>
 </body>
 </html>
