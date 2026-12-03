@@ -14,7 +14,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Modèles, grilles et paquets disponibles
-        env:
-          MF_API_KEY: ${{ secrets.MF_API_KEY }}
-        run: python scripts/probe_waves.py
+      - name: Vérification du site publié
+        run: |
+          pip install -q playwright
+          python -m playwright install --with-deps chromium > /dev/null
+          python scripts/verif_site.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: captures
+          path: "*.png"
