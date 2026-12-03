@@ -8,6 +8,7 @@ permissions:
 
 jobs:
   probe:
+    if: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,4 +18,7 @@ jobs:
       - name: Modèles, grilles et paquets disponibles
         env:
           MF_API_KEY: ${{ secrets.MF_API_KEY }}
+        continue-on-error: true
         run: python scripts/probe_waves.py
+      - name: Bouée Gascogne
+        run: python scripts/probe_gascogne.py
