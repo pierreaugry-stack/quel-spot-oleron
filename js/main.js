@@ -51,5 +51,10 @@ boot();
 setInterval(boot, 15 * 60e3);
 
 /* appli installable et lisible hors réseau */
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  // une nouvelle version de l'appli prend la main : on recharge une fois pour l'afficher
+  const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
+}
 window.addEventListener("offline", () => { const eb = $("#errors"); eb.hidden = false; eb.textContent = "Pas de réseau : affichage des dernières données chargées."; });

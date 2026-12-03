@@ -12,7 +12,7 @@ function windStations() {
     if (!st.series?.length) return;
     const fc = S.stationFc?.[st.id];
     out.push({ key: "mf" + st.id, group: "Anémomètres Météo-France", src: `Météo-France ${st.id} · mesure toutes les 6 min`, name: st.name, lat: st.lat, lon: st.lon,
-      series: st.series.map(r => ({ t: +new Date(r.t), v: r.v, g: r.g, d: r.d, temp: r.temp })), fc: fcSeries(fc, "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m") });
+      series: st.series.map(r => ({ t: +new Date(r.t), v: r.v, g: r.g, d: r.d, temp: r.temp != null && r.temp > 150 ? r.temp - 273.15 : r.temp })), fc: fcSeries(fc, "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m") });
   });
   S.beacons.forEach(s => {
     const m = s.measurements || {};

@@ -104,6 +104,11 @@ def num(x):
         return None
 
 
+def kelvin(x):
+    """Météo-France donne les températures en kelvins."""
+    return None if x is None else round(x - 273.15, 1) if x > 150 else x
+
+
 def fetch_mf(key: str) -> list:
     """24 h d'observations toutes les 6 min pour la Charente-Maritime (une seule requête)."""
     def get(url):
@@ -157,7 +162,7 @@ def fetch_mf(key: str) -> list:
                 continue
             series.append({"t": t[:19] + "Z" if not t.endswith("Z") else t,
                            "v": round(ff * 3.6, 1), "g": None if gust is None else round(gust * 3.6, 1),
-                           "d": dd, "temp": num(row.get("t"))})
+                           "d": dd, "temp": kelvin(num(row.get("t")))})
         series = sorted({r["t"]: r for r in series}.values(), key=lambda r: r["t"])
         out.append(dict(st, series=series[-240:]))
     return out
